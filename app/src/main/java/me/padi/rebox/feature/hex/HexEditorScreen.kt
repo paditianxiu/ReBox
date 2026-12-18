@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,6 +63,7 @@ fun HexEditorScreen(onBack: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
     var searchPanelVisible by remember { mutableStateOf(false) }
     var overwriteDialogVisible by remember { mutableStateOf(false) }
+    var exitConfirmVisible by remember { mutableStateOf(false) }
     var insertDialogVisible by remember { mutableStateOf(false) }
     var jumpDialogVisible by remember { mutableStateOf(false) }
     var searchInput by remember { mutableStateOf("") }
@@ -71,6 +73,21 @@ fun HexEditorScreen(onBack: () -> Unit) {
     val searchNavigationEnabled = state.searchQuery?.let { query ->
         query.mode == searchMode && query.input == searchInput.trim()
     } == true
+    val leaveEditor = {
+        viewModel.reset()
+        onBack()
+    }
+    val requestExit = {
+        if (state.document?.isDirty == true) {
+            exitConfirmVisible = true
+        } else {
+            leaveEditor()
+        }
+    }
+
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.reset() }
+    }
 
     val openLauncher = rememberLauncherForActivityResult(OpenDocumentForEdit()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -94,11 +111,13 @@ fun HexEditorScreen(onBack: () -> Unit) {
         viewModel.consumeMessage()
     }
 
-    BackHandler(enabled = state.selectionMode || searchPanelVisible) {
+    BackHandler {
         if (state.selectionMode) {
             viewModel.clearSelection()
-        } else {
+        } else if (searchPanelVisible) {
             searchPanelVisible = false
+        } else {
+            requestExit()
         }
     }
 
@@ -106,7 +125,7 @@ fun HexEditorScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = requestExit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回首页")
                     }
                 },
@@ -228,7 +247,8 @@ fun HexEditorScreen(onBack: () -> Unit) {
                         onPaste = viewModel::pasteClipboard,
                         onDelete = viewModel::deleteSelection,
                         onInsert = { insertDialogVisible = true },
-                        onJumpConsumed = viewModel::consumeJump
+                        onJumpConsumed = viewModel::consumeJump,
+                        onEnsurePages = viewModel::ensurePages
                     )
                 }
             }
@@ -250,6 +270,27 @@ fun HexEditorScreen(onBack: () -> Unit) {
             },
             dismissButton = {
                 TextButton(onClick = { overwriteDialogVisible = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (exitConfirmVisible) {
+        AlertDialog(
+            onDismissRequest = { exitConfirmVisible = false },
+            title = { Text("放弃未保存的更改？") },
+            text = { Text("当前文件有未保存的更改，退出后这些更改将被清理。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    exitConfirmVisible = false
+                    leaveEditor()
+                }) {
+                    Text("退出并清理")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exitConfirmVisible = false }) {
                     Text("取消")
                 }
             }

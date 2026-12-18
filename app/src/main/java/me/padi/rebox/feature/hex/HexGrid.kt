@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,9 +53,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 
 private const val BYTES_PER_ROW = 8
+private const val ROWS_PER_PAGE = (HexDocument.PAGE_SIZE / BYTES_PER_ROW).toLong()
 private const val HEX_DIGITS = "0123456789ABCDEF"
 private val HexLabels = Array(256) { "${HEX_DIGITS[it ushr 4]}${HEX_DIGITS[it and 0x0F]}" }
 private val ColumnLabels = Array(BYTES_PER_ROW) { it.toString() }
@@ -71,17 +75,20 @@ private val AsciiLabels = Array(256) { value ->
 fun HexGrid(
     modifier: Modifier,
     state: HexEditorUiState,
-    onTapByte: (Int, CursorSide) -> Unit,
-    onLongPressByte: (Int) -> Unit,
+    onTapByte: (Long, CursorSide) -> Unit,
+    onLongPressByte: (Long) -> Unit,
     onNibble: (Char) -> Unit,
     onCopy: () -> Unit,
     onPaste: () -> Unit,
     onDelete: () -> Unit,
     onInsert: () -> Unit,
-    onJumpConsumed: () -> Unit
+    onJumpConsumed: () -> Unit,
+    onEnsurePages: (Long, Long) -> Unit
 ) {
     val document = state.document ?: return
-    val rowCount = ((document.bytes.size.toLong() + BYTES_PER_ROW - 1) / BYTES_PER_ROW).toInt()
+    val rowCount = ((document.size + BYTES_PER_ROW - 1) / BYTES_PER_ROW)
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
     val listState = rememberLazyListState(
         cacheWindow = remember {
             LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.25f)
@@ -96,8 +103,17 @@ fun HexGrid(
     LaunchedEffect(state.jumpRequestId) {
         state.jumpOffset?.let { offset ->
             // A direct jump avoids animating through thousands of rows and blocking the UI.
-            listState.scrollToItem(offset / BYTES_PER_ROW)
+            listState.scrollToItem((offset / BYTES_PER_ROW).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             onJumpConsumed()
+        }
+    }
+    LaunchedEffect(listState, document.uri, document.size) {
+        snapshotFlow {
+            val first = listState.firstVisibleItemIndex.toLong()
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.toLong() ?: first
+            first / ROWS_PER_PAGE to last / ROWS_PER_PAGE + 1L
+        }.distinctUntilChanged().collectLatest { (firstPage, lastPage) ->
+            onEnsurePages(firstPage, lastPage)
         }
     }
 
@@ -115,7 +131,7 @@ fun HexGrid(
                     contentType = { "hex-row" }
                 ) { row ->
                     HexRow(
-                        bytes = document.bytes,
+                        document = document,
                         row = row,
                         state = state,
                         style = style,
@@ -307,16 +323,17 @@ private fun HexHeader(style: HexCanvasStyle, palette: HexCanvasPalette) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HexRow(
-    bytes: ByteArray,
+    document: HexDocument,
     row: Int,
     state: HexEditorUiState,
     style: HexCanvasStyle,
     palette: HexCanvasPalette,
-    onTapByte: (Int, CursorSide) -> Unit,
-    onLongPressByte: (Int) -> Unit
+    onTapByte: (Long, CursorSide) -> Unit,
+    onLongPressByte: (Long) -> Unit
 ) {
-    val start = row * BYTES_PER_ROW
-    val end = minOf(start + BYTES_PER_ROW, bytes.size)
+    val start = row.toLong() * BYTES_PER_ROW
+    val end = minOf(start + BYTES_PER_ROW, document.size)
+    val available = (start until end).count { document.byteAt(it) != null }
     val range = state.selectedRange
     val selectedOffset = state.selectedOffset
     val cursorSide = state.cursorSide
@@ -327,18 +344,18 @@ private fun HexRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(style.rowHeight)
-            .pointerInput(start, end, bytes.size) {
+            .pointerInput(start, end, document.loadedPages) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val geometry = style.geometry(size.width)
-                    val hit = geometry.hitTest(down.position.x, down.position.y, end - start)
+                    val hit = geometry.hitTest(down.position.x, down.position.y, available)
                         ?: return@awaitEachGesture
                     down.consume()
                     val completed = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         val up = waitForUpOrCancellation()
                         if (up != null) {
                             up.consume()
-                            val upHit = geometry.hitTest(up.position.x, up.position.y, end - start)
+                            val upHit = geometry.hitTest(up.position.x, up.position.y, available)
                             if (upHit == hit) tap(start + hit.offset, hit.side)
                         }
                         true
@@ -382,6 +399,7 @@ private fun HexRow(
         for (column in 0 until BYTES_PER_ROW) {
             val offset = start + column
             if (offset >= end) continue
+            val value = document.byteAt(offset)
             val selected = range?.contains(offset) == true || (range == null && selectedOffset == offset)
             val hexLeft = geometry.hexLeft + column * geometry.hexCellWidth
             val asciiLeft = geometry.asciiLeft + column * geometry.asciiCellWidth
@@ -399,15 +417,30 @@ private fun HexRow(
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
                 )
             }
+            if (value == null) {
+                drawRoundRect(
+                    palette.oddRow,
+                    Offset(hexLeft + 2f, 2f),
+                    Size((geometry.hexCellWidth - 4f).coerceAtLeast(0f), size.height - 4f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f)
+                )
+                drawRoundRect(
+                    palette.oddRow,
+                    Offset(asciiLeft + 2f, 2f),
+                    Size((geometry.asciiCellWidth - 4f).coerceAtLeast(0f), size.height - 4f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f)
+                )
+                continue
+            }
             style.textPaint.color = if (selected) palette.selectedText else palette.text
             canvas.drawText(
-                HexLabels[bytes[offset].toInt() and 0xFF],
+                HexLabels[value],
                 hexLeft + geometry.hexCellWidth / 2f,
                 textBaseline,
                 style.textPaint
             )
             canvas.drawText(
-                AsciiLabels[bytes[offset].toInt() and 0xFF],
+                AsciiLabels[value],
                 asciiLeft + geometry.asciiCellWidth / 2f,
                 textBaseline,
                 style.textPaint
@@ -433,7 +466,7 @@ private fun HexKeyboardBar(
     onDelete: () -> Unit,
     onInsert: () -> Unit
 ) {
-    val bytes = state.document?.bytes ?: return
+    val document = state.document ?: return
     val hasSelection = state.selectedOffset != null
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
         Column {
@@ -515,12 +548,13 @@ private fun HexKeyboardBar(
                         selection.first,
                         selection.last,
                         selection.last - selection.first + 1,
-                        bytes.size
+                        document.size
                     )
                 }
                 selectedOffset != null -> {
-                    val value = bytes[selectedOffset].toInt() and 0xFF
-                    "Val: %02Xh   Pos: %Xh   Size: %Xh [HEX]".format(value, selectedOffset, bytes.size)
+                    val value = document.byteAt(selectedOffset)
+                    val valueText = value?.let { "%02Xh".format(it) } ?: "--"
+                    "Val: $valueText   Pos: %Xh   Size: %Xh [HEX]".format(selectedOffset, document.size)
                 }
                 else -> "选择一个字节开始编辑"
             }
@@ -536,4 +570,4 @@ private fun HexKeyboardBar(
     }
 }
 
-private fun formatOffset(value: Int): String = value.toString(16).uppercase().padStart(4, '0')
+private fun formatOffset(value: Long): String = value.toString(16).uppercase().padStart(4, '0')
