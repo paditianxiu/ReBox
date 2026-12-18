@@ -63,26 +63,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import me.padi.rebox.navigation.ReBoxRoute
 import org.koin.compose.viewmodel.koinActivityViewModel
 
 private data class HomeTool(
     val title: String,
     val description: String,
     val icon: ImageVector,
-    val enabled: Boolean = true
+    val route: ReBoxRoute? = null
 )
 
 private val homeTools = listOf(
-    HomeTool("十六进制编辑器", "查看和修改文件字节", Icons.Default.Code),
-    HomeTool("ELF 信息", "读取程序头和架构信息", Icons.Default.Archive),
-    HomeTool("字符串搜索", "查找可读文本和引用", Icons.Default.Search),
-    HomeTool("数据结构", "解析常见二进制结构", Icons.Default.DataObject),
-    HomeTool("代码片段", "保存常用逆向命令", Icons.Default.Build),
-    HomeTool("工具设置", "配置主题和文件行为", Icons.Default.Settings)
+    HomeTool("十六进制编辑", "查看和修改文件字节", Icons.Default.Code, ReBoxRoute.HexEditor),
 )
 
 @Composable
-fun HomeScreen(onOpenHexEditor: () -> Unit) {
+fun HomeScreen(
+    onNavigate: (ReBoxRoute) -> Unit
+) {
     val viewModel = koinActivityViewModel<HomeViewModel>()
     val selectedTab by viewModel.selectedTab.collectAsState()
 
@@ -144,8 +142,8 @@ fun HomeScreen(onOpenHexEditor: () -> Unit) {
         }
     ) { padding ->
         when (selectedTab) {
-            HomeTab.FEATURES -> FeatureGrid(padding, onOpenHexEditor)
-            HomeTab.ABOUT -> ToolListPlaceholder(padding, "ReBox 逆向工具箱")
+            HomeTab.FEATURES -> FeatureGrid(padding, onNavigate)
+            HomeTab.ABOUT -> ToolListPlaceholder(padding, "ReBox")
         }
     }
 }
@@ -167,7 +165,10 @@ private fun HomeTabItem(
 }
 
 @Composable
-private fun FeatureGrid(padding: PaddingValues, onOpenHexEditor: () -> Unit) {
+private fun FeatureGrid(
+    padding: PaddingValues,
+    onNavigate: (ReBoxRoute) -> Unit
+) {
     val outerShape = RoundedCornerShape(24.dp)
     Box(
         modifier = Modifier
@@ -202,7 +203,7 @@ private fun FeatureGrid(padding: PaddingValues, onOpenHexEditor: () -> Unit) {
                     topEnd = topEnd,
                     bottomStart = bottomStart,
                     bottomEnd = bottomEnd,
-                    onClick = if (tool.title == "十六进制编辑器") onOpenHexEditor else null
+                    onClick = tool.route?.let { route -> { onNavigate(route) } }
                 )
             }
         }

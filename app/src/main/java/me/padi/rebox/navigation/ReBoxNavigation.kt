@@ -19,13 +19,11 @@ fun ReBoxNavigation() {
         },
         entryProvider = entryProvider<ReBoxRoute> {
             entry<ReBoxRoute.Home> {
-                HomeScreen(
-                    onOpenHexEditor = {
-                        if (backStack.lastOrNull() != ReBoxRoute.HexEditor) {
-                            backStack.add(ReBoxRoute.HexEditor)
-                        }
+                HomeScreen { route ->
+                    if (backStack.lastOrNull() != route) {
+                        backStack.add(route)
                     }
-                )
+                }
             }
             entry<ReBoxRoute.HexEditor> {
                 HexEditorScreen(
