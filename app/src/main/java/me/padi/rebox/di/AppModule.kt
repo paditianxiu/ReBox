@@ -1,0 +1,15 @@
+package me.padi.rebox.di
+
+import me.padi.rebox.feature.hex.HexEditorViewModel
+import me.padi.rebox.feature.hex.SafHexFileRepository
+import me.padi.rebox.feature.hex.HexFileRepository
+import me.padi.rebox.feature.home.HomeViewModel
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
+
+val appModule = module {
+    single<HexFileRepository> { SafHexFileRepository(androidContext()) }
+    viewModelOf(::HexEditorViewModel)
+    viewModelOf(::HomeViewModel)
+}
