@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "me.padi.rebox"
+    ndkVersion = "28.2.13676358"
     compileSdk {
         version = release(37)
     }
@@ -18,16 +19,13 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
 
-    buildTypes {
-        release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlinx.**")
-            }
+        ndk {
+            abiFilters += "arm64-v8a"
         }
     }
+
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

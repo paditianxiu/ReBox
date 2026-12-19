@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import me.padi.rebox.feature.hex.HexEditorScreen
 import me.padi.rebox.feature.home.HomeScreen
+import me.padi.rebox.feature.so.SoInspectorScreen
 
 @Composable
 fun ReBoxNavigation() {
@@ -27,6 +28,13 @@ fun ReBoxNavigation() {
             }
             entry<ReBoxRoute.HexEditor> {
                 HexEditorScreen(
+                    onBack = {
+                        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                    }
+                )
+            }
+            entry<ReBoxRoute.SoInspector> {
+                SoInspectorScreen(
                     onBack = {
                         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
                     }

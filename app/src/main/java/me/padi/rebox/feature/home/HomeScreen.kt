@@ -75,6 +75,7 @@ private data class HomeTool(
 
 private val homeTools = listOf(
     HomeTool("十六进制编辑", "查看和修改文件字节", Icons.Default.Code, ReBoxRoute.HexEditor),
+    HomeTool("ELF / SO 解析", "查看 ELF 段、依赖和符号", Icons.Default.Archive, ReBoxRoute.SoInspector),
 )
 
 @Composable
